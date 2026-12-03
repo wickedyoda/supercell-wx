@@ -23,7 +23,6 @@ class SupercellWxConan(ConanFile):
                   "re2/20251105",
                   "spdlog/1.17.0",
                   "sqlite3/3.54.1",
-                  "vulkan-loader/1.4.350.0",
                   "zlib/1.3.2")
     generators = ("CMakeDeps")
     default_options = {"boost/*:without_cobalt" : True,
@@ -48,14 +47,17 @@ class SupercellWxConan(ConanFile):
             self.options["openssl"].shared    = True
             self.options["libcurl"].ca_bundle = "none"
             self.options["libcurl"].ca_path   = "none"
-            # Vulkan-loader is desktop-specific; disable on Android
-            self.options["vulkan-loader"].shared = False
 
     def requirements(self):
         if self.settings.os == "Linux":
             self.requires("opengl/system")
             self.requires("glu/system")
             self.requires("onetbb/2023.0.0")
+
+        # vulkan-loader has no Android support (its CMake build fails there) and
+        # nothing in the Android build links against it
+        if self.settings.os != "Android":
+            self.requires("vulkan-loader/1.4.350.0")
 
         # Force dependency graph (fontconfig) to use a newer version of freetype
         self.requires("freetype/2.14.3", force=True)
