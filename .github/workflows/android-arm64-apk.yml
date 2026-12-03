@@ -73,12 +73,18 @@ jobs:
         run: |
           cd source
           conan config install ./tools/conan/profiles -tf profiles
+          # Point Conan at the NDK's triple-prefixed compilers: without it CC/CXX are a
+          # bare clang with no target triple, so boost assembles its hand-written
+          # context .S files for the host and the build dies on
+          #   ontop_arm64_aapcs_elf_gas.S:122: unknown use of instruction mnemonic
+          #   without a size suffix
           conan install . \
             --remote conancenter \
             --build missing \
             --profile:build scwx-linux_gcc-13 \
             --profile:host scwx-android_arm64-v8a \
             -c tools.android:ndk_path="$ANDROID_NDK_HOME" \
+            -c tools.build:compiler_executables="{\"c\":\"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang\",\"cpp\":\"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++\"}" \
             --settings:all build_type=Release \
             --output-folder ./build/conan/
 
