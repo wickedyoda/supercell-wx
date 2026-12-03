@@ -1,125 +1,290 @@
 name: Android ARM64 APK
 
+# Builds the arm64-v8a Android package for Supercell Wx and publishes it to a
+# GitHub release. The recipe mirrors the verified local cross-build: Qt 6.7.3
+# for Android (the last Qt release that publishes qtmultimedia / qtpositioning
+# / qtserialport for Android), NDK 27.2, Conan dependencies built for armv8,
+# then androiddeployqt.
+
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (e.g. v0.5.6-android.1). Empty = artifact only.'
+        required: false
+        type: string
+      release_name:
+        description: 'Release title (defaults to the tag)'
+        required: false
+        type: string
   push:
     branches:
-      - 'android-port-build'
+      - android-apk-arm64
+      - android-port-build
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.7.3
+  ANDROID_ABI: arm64-v8a
+  ANDROID_PLATFORM: android-34
+  NDK_VERSION: 27.2.12479018
 
 jobs:
-  android-arm64-apk:
-    name: android_arm64_apk
+  android-arm64:
+    name: android_arm64_v8a
     runs-on: ubuntu-24.04
-    env:
-      SCWX_VERSION: v0.6.1
-      ANDROID_API_LEVEL: "33"
-      ANDROID_ABI: arm64-v8a
+    timeout-minutes: 360
 
     steps:
-      - name: Setup
-        run: git config --global core.longpaths true
+    - name: Checkout
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        submodules: recursive
 
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          path: source
-          submodules: recursive
+    - name: Setup Java
+      uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      with:
+        distribution: temurin
+        java-version: '17'
 
-      - name: Install Git LFS
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq git-lfs
-          git lfs install
+    - name: Setup Ubuntu Environment
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          ninja-build p7zip-full libglib2.0-0t64 libdbus-1-3 libfontconfig1 \
+          libxkbcommon0 libfreetype6 patch patchelf
 
-      - name: Install Java
-        uses: actions/setup-java@v4.2.0
-        with:
-          distribution: temurin
-          java-version: '17'
+    - name: Setup Android SDK
+      run: |
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+          "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+        echo "ANDROID_NDK=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
-        with:
-          cmdline-tools-version: 14742923
-          accept-android-sdk-licenses: true
-          packages: "platforms;android-33 build-tools;34.0.0 platform-tools ndk;29.0.14206865"
+    # Boost's b2 assembles its ARM64 sources through a bare `clang++`, so the
+    # NDK target wrappers have to be first on PATH for Conan's build.
+    - name: Setup NDK compiler wrappers
+      run: |
+        NDKBIN="${ANDROID_HOME}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        mkdir -p "${RUNNER_TEMP}/ndk-toolwrap"
+        for t in clang clang++ clang-17 clang++-17 cc c++ gcc g++ gcc-13 g++-13; do
+          case "$t" in
+            clang|clang-17|cc|gcc|gcc-13) real="aarch64-linux-android33-clang" ;;
+            *)                            real="aarch64-linux-android33-clang++" ;;
+          esac
+          printf '#!/bin/sh\nexec %s/%s "$@"\n' "$NDKBIN" "$real" > "${RUNNER_TEMP}/ndk-toolwrap/$t"
+          chmod +x "${RUNNER_TEMP}/ndk-toolwrap/$t"
+        done
+        echo "${RUNNER_TEMP}/ndk-toolwrap" >> "$GITHUB_PATH"
 
-      - name: Set ANDROID_NDK_HOME
-        shell: bash
-        run: |
-          echo "ANDROID_NDK_HOME=$(dirname "$(find "$ANDROID_HOME/ndk" -name "android.toolchain.cmake" -type f 2>/dev/null | head -1)"/..)" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}" >> "$GITHUB_ENV"
+    - name: Setup Python Environment
+      run: |
+        python3 -m venv .venv
+        .venv/bin/pip install --upgrade pip
+        .venv/bin/pip install -r requirements.txt aqtinstall
 
-      - name: Install Qt for Android
-        uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
-        env:
-          AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
-        with:
-          version: 6.11.1
-          target: android
-          arch: android_arm64_v8a
-          modules: qtimageformats qtmultimedia qtpositioning qtserialport
-          tools: ''
-          aqtsource: git+https://github.com/miurahr/aqtinstall.git@073e34d7c2ab4ae6961ed7cca690b3abd5ba5a7e
+    - name: Install Qt for Desktop (host tools)
+      run: |
+        .venv/bin/aqt install-qt linux desktop "${QT_VERSION}" linux_gcc_64 \
+          -O "${RUNNER_TEMP}/Qt"
 
-      - name: Setup Python Environment
-        shell: bash
-        run: |
-          python3 -m pip install --upgrade pip
-          pip install conan
+    # aqtinstall cannot resolve Android architectures for current Qt, so the
+    # packages are pulled straight from the Qt repository metadata.
+    - name: Install Qt for Android
+      env:
+        QT_VERSION_DIR: qt6_7_3/qt6_673
+        QT_ABI: arm64_v8a
+      run: |
+        QT_DEST="${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}" \
+        QT_VERSION_DIR="${QT_VERSION_DIR}" \
+        QT_ABI="${QT_ABI}" \
+          python3 tools/fetch-qt-android.py
 
-      - name: Install Conan Packages
-        shell: bash
-        run: |
-          cd source
-          conan config install ./tools/conan/profiles -tf profiles
-          conan install . \
-            --remote conancenter \
-            --build missing \
-            --profile:build scwx-linux_gcc-13 \
-            --profile:host scwx-android_arm64-v8a \
-            -c tools.android:ndk_path="$ANDROID_NDK_HOME" \
-            --settings:all build_type=Release \
-            --output-folder ./build/conan/
+    - name: Cache Conan Packages
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.conan2
+        key: android-conan-v3-${{ hashFiles('conanfile.py', 'tools/conan/profiles/scwx-android_*') }}
+        restore-keys: |
+          android-conan-v3-
 
-      - name: Configure Android Build
-        shell: bash
-        run: |
-          cd source
-          cmake --preset android-arm64-v8a-release
+    - name: Install Conan Packages
+      env:
+        CONAN_CPU_COUNT: 4
+      run: |
+        .venv/bin/conan config install ./tools/conan/profiles -tf profiles
+        .venv/bin/conan install . \
+          --remote conancenter \
+          --build missing \
+          --profile:build scwx-linux_gcc-13 \
+          --profile:host scwx-android_${ANDROID_ABI} \
+          -c tools.android:ndk_path="${ANDROID_NDK}" \
+          -c "tools.build:compiler_executables={\"c\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang\",\"cpp\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++\"}" \
+          --settings:all build_type=Release \
+          --output-folder ./build/conan/
 
-      - name: Build Android Client
-        shell: bash
-        run: |
-          cmake --build source/build/android-arm64-v8a-release --target supercell-wx
+    - name: Configure Android Build
+      run: |
+        cmake --preset android-${ANDROID_ABI}-release \
+          -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="" \
+          -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
+          -DANDROID_ABI=${ANDROID_ABI} \
+          -DANDROID_PLATFORM=${ANDROID_PLATFORM} \
+          -DANDROID_SDK_ROOT="${ANDROID_HOME}" \
+          -DANDROID_HOME="${ANDROID_HOME}" \
+          -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON \
+          -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
+          -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI};${GITHUB_WORKSPACE}/build/conan" \
+          -DQT_HOST_PATH="${RUNNER_TEMP}/Qt/${QT_VERSION}/gcc_64" \
+          -DNDK_DIR="${ANDROID_NDK}" \
+          -DTARGET_ARCH=ANDROID \
+          -DANDROID_BUILD_CURL=OFF \
+          -DANDROID_BUILD_OPENSSL=OFF \
+          -DANDROID_BUILD_ZLIB=OFF \
+          -DUSE_OPENSSL=ON
 
-      - name: Package Android APK
-        shell: bash
-        run: |
-          ANDROIDDEPLOYQT=$(find "${RUNNER_WORKSPACE}/Qt" -type f -name androiddeployqt | head -n1)
-          if [[ -z "$ANDROIDDEPLOYQT" ]]; then
-            echo "androiddeployqt not found"
+    - name: Build Android Client
+      run: cmake --build build/android-${ANDROID_ABI}-release --target supercell-wx -j"$(nproc)"
+
+    - name: Build shared OpenSSL for Qt's TLS backend
+      env:
+        CONAN_CPU_COUNT: 4
+      run: |
+        # The application links OpenSSL statically (Gradle cannot package a
+        # libssl.so.3), but Qt's Android TLS backend dlopens the shared
+        # library at runtime, so a shared copy is built purely for packaging.
+        .venv/bin/conan install . \
+          --remote conancenter \
+          --build missing \
+          --profile:build scwx-linux_gcc-13 \
+          --profile:host scwx-android_${ANDROID_ABI} \
+          -c tools.android:ndk_path="${ANDROID_NDK}" \
+          -c "tools.build:compiler_executables={\"c\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang\",\"cpp\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++\"}" \
+          -o "openssl/*:shared=True" \
+          --settings:all build_type=Release \
+          --output-folder ./build/conan-openssl-shared/
+
+    - name: Stage and strip application library
+      run: |
+        BUILD_DIR="build/android-${ANDROID_ABI}-release"
+        LIBS_DIR="${BUILD_DIR}/android-build/libs/${ANDROID_ABI}"
+        mkdir -p "${LIBS_DIR}"
+        cp "${BUILD_DIR}/Release/lib/libsupercell-wx_${ANDROID_ABI}.so" "${LIBS_DIR}/"
+        STRIP="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+        "${STRIP}" --strip-unneeded "${LIBS_DIR}/libsupercell-wx_${ANDROID_ABI}.so"
+        # Qt's Android TLS backend globs for libssl.* / libcrypto.*; Gradle only
+        # packages files ending in .so, hence the underscore naming.
+        for n in libssl.so.3 libcrypto.so.3; do
+          src=$(find ~/.conan2 -name "$n" -type f 2>/dev/null | grep -v '/b/build' | head -1 || true)
+          if [ -n "$src" ]; then
+            case "$n" in
+              libssl.so.3)    cp -L "$src" "${LIBS_DIR}/libssl_3.so" ;;
+              libcrypto.so.3) cp -L "$src" "${LIBS_DIR}/libcrypto_3.so" ;;
+            esac
+          fi
+        done
+        # libssl/libcrypto keep their versioned SONAMEs inside the archives,
+        # which would not match the renamed files Gradle can package
+        if [ -f "${LIBS_DIR}/libcrypto_3.so" ]; then
+          patchelf --set-soname libcrypto_3.so "${LIBS_DIR}/libcrypto_3.so"
+        fi
+        if [ -f "${LIBS_DIR}/libssl_3.so" ]; then
+          patchelf --set-soname libssl_3.so "${LIBS_DIR}/libssl_3.so"
+          patchelf --replace-needed libcrypto.so.3 libcrypto_3.so "${LIBS_DIR}/libssl_3.so"
+        fi
+        for n in libiconv.so libcharset.so; do
+          src=$(find ~/.conan2 -name "$n" -type f 2>/dev/null | grep -v '/b/build' | head -1 || true)
+          [ -n "$src" ] && cp -L "$src" "${LIBS_DIR}/"
+        done
+        ls -la "${LIBS_DIR}"
+
+    - name: Restore signing keystore
+      env:
+        KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      run: |
+        if [ -n "${KEYSTORE_BASE64}" ]; then
+          echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+          echo "SIGN_ARGS=--sign ${RUNNER_TEMP}/release.keystore ${{ secrets.ANDROID_KEY_ALIAS }} --storepass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+        else
+          echo "No keystore secret configured: the APK will be unsigned"
+          echo "SIGN_ARGS=" >> "$GITHUB_ENV"
+        fi
+
+    - name: Package Android APK
+      run: |
+        BUILD_DIR="build/android-${ANDROID_ABI}-release"
+        SETTINGS=$(find "${BUILD_DIR}" -name 'android-*-deployment-settings.json' | head -1)
+        echo "Deployment settings: ${SETTINGS}"
+        "${RUNNER_TEMP}/Qt/${QT_VERSION}/gcc_64/bin/androiddeployqt" \
+          --input "${SETTINGS}" \
+          --output "${BUILD_DIR}/android-build" \
+          --android-platform "${ANDROID_PLATFORM}" \
+          --release ${SIGN_ARGS} \
+          --apk "${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
+
+    - name: Verify APK
+      run: |
+        BUILD_DIR="build/android-${ANDROID_ABI}-release"
+        APK="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
+        BT="${ANDROID_HOME}/build-tools/34.0.0"
+        unzip -l "$APK" | grep -E 'AndroidManifest.xml|classes.dex|lib/'"${ANDROID_ABI}"'/libsupercell-wx'
+        "${BT}/aapt" dump badging "$APK" | grep -E '^package|sdkVersion|targetSdk'
+        "${BT}/apksigner" verify --print-certs "$APK"
+        # The APK must carry the patched dependency versions, not just build
+        # against them. Fail loudly if a stale Conan cache slips through.
+        for want in "OpenSSL 3.6.5" "libcurl/8.23.0"; do
+          if unzip -p "$APK" 'lib/*' | strings -a | grep -Fq "$want"; then
+            echo "dependency version verified: $want"
+          else
+            echo "MISSING patched dependency string: $want"
             exit 1
           fi
-          "$ANDROIDDEPLOYQT" \
-            --input source/build/android-arm64-v8a-release/AndroidDeploymentSettings.json \
-            --output source/build/android-arm64-v8a-release/android-build \
-            --android-platform android-33 \
-            --release \
-            --apk
+        done
+        # dependency closure: every DT_NEEDED must be bundled or a system lib
+        rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
+        unzip -q "$APK" 'lib/*' -d /tmp/apkcheck
+        cd /tmp/apkcheck/lib/${ANDROID_ABI}
+        READELF="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+        for l in *.so; do "$READELF" -d "$l" 2>/dev/null | awk '/NEEDED/{gsub(/[\[\]]/,"",$5); print $5}'; done \
+          | sort -u | while read -r n; do
+              [ -e "$n" ] && continue
+              case "$n" in
+                libc.so|libm.so|libdl.so|liblog.so|libz.so|libandroid.so|libEGL.so|libGLESv2.so|libGLESv3.so|libOpenSLES.so|libjnigraphics.so|libnativewindow.so|libmediandk.so) ;;
+                *) echo "UNRESOLVED DEPENDENCY: $n"; exit 1 ;;
+              esac
+            done
 
-      - name: Locate APK
-        id: locate_apk
-        shell: bash
-        run: |
-          APK_PATH=$(find source/build/android-arm64-v8a-release/android-build -name "*.apk" | head -n1 || true)
-          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+    - name: Upload APK
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: supercell-wx-android-${ANDROID_ABI}
+        path: build/android-arm64-v8a-release/supercell-wx-*.apk
+        if-no-files-found: error
 
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: supercell-wx-android-arm64-apk
-          path: |
-            source/build/android-arm64-v8a-release/android-build/**/*.apk
-            source/build/android-arm64-v8a-release/android-build/**/*.aab
-            source/build/android-arm64-v8a-release/android-build/**/*.so
+    - name: Publish Release
+      if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ inputs.release_tag }}
+        NAME: ${{ inputs.release_name }}
+      run: |
+        APK="build/android-arm64-v8a-release/supercell-wx-${ANDROID_ABI}.apk"
+        OUT="supercell-wx-${TAG}-${ANDROID_ABI}.apk"
+        cp "$APK" "$OUT"
+        sha256sum "$OUT" > "$OUT.sha256"
+        TITLE="${NAME:-Supercell Wx ${TAG} (Android ${ANDROID_ABI})}"
+        if gh release view "$TAG" >/dev/null 2>&1; then
+          gh release upload "$TAG" "$OUT" "$OUT.sha256" --clobber
+        else
+          gh release create "$TAG" "$OUT" "$OUT.sha256" \
+            --title "$TITLE" \
+            --notes "First Android build of Supercell Wx — arm64-v8a, Qt ${QT_VERSION}, NDK ${NDK_VERSION}, minSdk 33, targetSdk 34, built from ${GITHUB_SHA}. This is an early port: install it on a device and report failures via logcat tag scwx." \
+            --latest=false
+        fi
