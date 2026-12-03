@@ -23,7 +23,6 @@ class SupercellWxConan(ConanFile):
                   "re2/20251105",
                   "spdlog/1.17.0",
                   "sqlite3/3.53.3",
-                  "vulkan-loader/1.4.350.0",
                   "zlib/1.3.2")
     generators = ("CMakeDeps")
     default_options = {"boost/*:without_cobalt" : True,
@@ -43,8 +42,20 @@ class SupercellWxConan(ConanFile):
             self.options["openssl"].shared    = True
             self.options["libcurl"].ca_bundle = "none"
             self.options["libcurl"].ca_path   = "none"
+        elif self.settings.os == "Android":
+            # Android uses OpenSSL via Conan; disable desktop-specific SSL options
+            self.options["openssl"].shared    = True
+            self.options["libcurl"].ca_bundle = "none"
+            self.options["libcurl"].ca_path   = "none"
 
     def requirements(self):
+        if self.settings.os != "Android":
+            # vulkan-loader is desktop-only: on Android it builds from source and dies
+            # in its own build() (llvm-objcopy probe, then a fatal b2 error). The
+            # Android graphics path is OpenGL ES via Qt, not Vulkan. Adding it here
+            # instead of the static `requires` tuple is what keeps it off Android —
+            # Conan 2's Requirements object has no remove().
+            self.requires("vulkan-loader/1.4.350.0")
         if self.settings.os == "Linux":
             self.requires("opengl/system")
             self.requires("glu/system")
