@@ -50,14 +50,6 @@ class SupercellWxConan(ConanFile):
             self.options["libcurl"].ca_path   = "none"
             # Vulkan-loader is desktop-specific; disable on Android
             self.options["vulkan-loader"].shared = False
-            # boost::context and boost::coroutine ship hand-written .S files. With the
-            # Android NDK they are assembled for the host and fail:
-            #   ontop_arm64_aapcs_elf_gas.S:122: unknown use of instruction mnemonic
-            #   without a size suffix
-            # Neither component is used by this application (Qt/asio do not need them),
-            # so drop them instead of shipping a broken toolchain workaround.
-            self.options["boost"].without_context = True
-            self.options["boost"].without_coroutine = True
 
     def requirements(self):
         if self.settings.os == "Linux":
