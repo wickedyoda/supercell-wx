@@ -546,7 +546,10 @@
       "cacheVariables": {
         "CMAKE_SYSTEM_NAME": "Android",
         "CMAKE_SYSTEM_VERSION": "33",
-        "CMAKE_ANDROID_NDK": "$env{ANDROID_NDK_HOME}"
+        "CMAKE_ANDROID_NDK": "$env{ANDROID_NDK_HOME}",
+        "CMAKE_PREFIX_PATH": "$env{QT_ROOT_DIR}",
+        "QT_HOST_PATH": "$env{QT_HOST_PATH}",
+        "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE": "BOTH"
       }
     },
     {
