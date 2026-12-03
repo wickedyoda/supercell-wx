@@ -58,9 +58,6 @@ class SupercellWxConan(ConanFile):
             # so drop them instead of shipping a broken toolchain workaround.
             self.options["boost"].without_context = True
             self.options["boost"].without_coroutine = True
-            # fiber hard-requires context ("fiber requires ['context', 'filesystem']:
-            # context is disabled"), and this application does not use it either.
-            self.options["boost"].without_fiber = True
 
     def requirements(self):
         if self.settings.os == "Linux":
