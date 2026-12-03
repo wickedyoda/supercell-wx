@@ -12,17 +12,17 @@ class SupercellWxConan(ConanFile):
                   "geos/3.14.1",
                   "glm/1.0.3",
                   "gtest/1.17.0",
-                  "libcurl/8.21.0",
+                  "libcurl/8.23.0",
                   "libjpeg/9f",
                   "libpng/1.6.58",
-                  "libtiff/4.7.1",
-                  "libxml2/2.15.3",
+                  "libtiff/4.7.2",
+                  "libxml2/2.15.4",
                   "libzip/1.11.4",
-                  "openssl/3.6.3",
+                  "openssl/3.6.5",
                   "range-v3/cci.20240905",
                   "re2/20251105",
                   "spdlog/1.17.0",
-                  "sqlite3/3.53.3",
+                  "sqlite3/3.54.1",
                   "vulkan-loader/1.4.350.0",
                   "zlib/1.3.2")
     generators = ("CMakeDeps")
@@ -43,6 +43,13 @@ class SupercellWxConan(ConanFile):
             self.options["openssl"].shared    = True
             self.options["libcurl"].ca_bundle = "none"
             self.options["libcurl"].ca_path   = "none"
+        elif self.settings.os == "Android":
+            # Android uses OpenSSL via Conan; disable desktop-specific SSL options
+            self.options["openssl"].shared    = True
+            self.options["libcurl"].ca_bundle = "none"
+            self.options["libcurl"].ca_path   = "none"
+            # Vulkan-loader is desktop-specific; disable on Android
+            self.options["vulkan-loader"].shared = False
 
     def requirements(self):
         if self.settings.os == "Linux":

@@ -49,7 +49,7 @@ jobs:
         path: clang-tidy-review
 
     - name: Install Qt
-      uses: jdpurcell/install-qt-action@v5
+      uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
       env:
         AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
       with:
@@ -157,7 +157,6 @@ jobs:
                --cmake-command='' \
                --max-comments=25 \
                --lgtm-comment-body='' \
-               --split_workflow=true \
                --annotations=false \
                --parallel=0
         rsync -avzh --ignore-missing-args clang-tidy-review-output.json ../
@@ -165,7 +164,7 @@ jobs:
         rsync -avzh --ignore-missing-args clang_fixes.json ../
 
     - name: Upload Review
-      uses: ZedThree/clang-tidy-review/upload@v0.23.1
+      uses: ZedThree/clang-tidy-review/upload@438014136def4cb6242e9d0ef3da1a1cd48fa7ce # v0.23.1
 
     - name: Status Check
       if: steps.review.outputs.total_comments > 0
