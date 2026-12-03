@@ -85,6 +85,8 @@ jobs:
             --profile:host scwx-android_x86_64 \
             -c tools.android:ndk_path="$ANDROID_NDK_HOME" \
             -c tools.build:compiler_executables="{\"c\":\"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android33-clang\",\"cpp\":\"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android33-clang++\"}" \
+            -c tools.build:cflags='["-mlong-double-64"]' \
+            -c tools.build:cxxflags='["-mlong-double-64"]' \
             --settings:all build_type=Release \
             --output-folder ./build/conan/
 
@@ -101,7 +103,13 @@ jobs:
         shell: bash
         run: |
           cd source
-          cmake --preset android-x86_64-release
+          # Android's x86_64 ABI uses a 128-bit long double, but boost/math asserts that
+          # every x86/x86_64 target is 80-bit (fp_traits.hpp: LDBL_MANT_DIG == 64) and
+          # refuses to compile. -mlong-double-64 makes long double IEEE binary64 here,
+          # which selects boost's supported 64-bit path. arm64 is unaffected.
+          cmake --preset android-x86_64-release \
+            -DCMAKE_C_FLAGS=-mlong-double-64 \
+            -DCMAKE_CXX_FLAGS=-mlong-double-64
 
       - name: Build Android Client
         shell: bash
