@@ -48,10 +48,13 @@ class SupercellWxConan(ConanFile):
             self.options["openssl"].shared    = True
             self.options["libcurl"].ca_bundle = "none"
             self.options["libcurl"].ca_path   = "none"
-            # Vulkan-loader is desktop-specific; disable on Android
-            self.options["vulkan-loader"].shared = False
 
     def requirements(self):
+        if self.settings.os == "Android":
+            # vulkan-loader is desktop-only: on Android it builds from source and dies
+            # in its own build() (llvm-objcopy probe, then a fatal b2 error). The
+            # Android graphics path is OpenGL ES via Qt, not Vulkan.
+            self.requires.remove("vulkan-loader/1.4.350.0")
         if self.settings.os == "Linux":
             self.requires("opengl/system")
             self.requires("glu/system")
