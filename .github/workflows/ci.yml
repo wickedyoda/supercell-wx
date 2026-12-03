@@ -306,7 +306,7 @@ jobs:
         submodules: recursive
 
     - name: Install Qt
-      uses: jdpurcell/install-qt-action@v5
+      uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
       env:
         AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
       with:
@@ -471,28 +471,28 @@ jobs:
 
     - name: Upload Artifacts (Windows)
       if: ${{ startsWith(matrix.os, 'windows') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/supercell-wx/
 
     - name: Upload Debug Artifacts (Windows)
       if: ${{ startsWith(matrix.os, 'windows') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-debug-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/build/Release/bin/*.pdb
 
     - name: Upload Artifacts (Linux)
       if: ${{ startsWith(matrix.os, 'ubuntu') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/supercell-wx-${{ matrix.artifact_suffix }}.tar.gz
 
     - name: Upload Debug Artifacts (Linux)
       if: ${{ startsWith(matrix.os, 'ubuntu') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-debug-${{ matrix.artifact_suffix }}
         path: |
@@ -508,7 +508,7 @@ jobs:
 
     - name: Upload Installer (Windows)
       if: ${{ startsWith(matrix.os, 'windows') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-installer-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/build/supercell-wx-*.msi*
@@ -541,7 +541,7 @@ jobs:
 
     - name: Upload AppImage (Linux)
       if: ${{ startsWith(matrix.os, 'ubuntu') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-appimage-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/*-${{ matrix.appimage_arch }}.AppImage*
@@ -588,7 +588,7 @@ jobs:
 
     - name: Upload FlatPak (Linux)
       if: ${{ startsWith(matrix.os, 'ubuntu') && matrix.os != 'ubuntu-22.04' }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-flatpak-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/supercell-wx.flatpak
@@ -602,7 +602,7 @@ jobs:
 
     - name: Upload Disk Image (macOS)
       if: ${{ startsWith(matrix.os, 'macos') }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-${{ matrix.artifact_suffix }}
         path: ${{ github.workspace }}/build/supercell-wx-*.dmg*
@@ -616,7 +616,7 @@ jobs:
 
     - name: Upload Test Logs
       if: ${{ !cancelled() }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: supercell-wx-test-logs-${{ matrix.name }}
         path: ${{ github.workspace }}/build/Testing/
@@ -646,7 +646,7 @@ jobs:
         java-version: '17'
 
     - name: Setup Android SDK
-      uses: android-actions/setup-android@v4.0.0
+      uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
       with:
         cmdline-tools-version: 14742923
         accept-android-sdk-licenses: true
@@ -659,7 +659,7 @@ jobs:
         echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}" >> "$GITHUB_ENV"
 
     - name: Install Qt for Android
-      uses: jdpurcell/install-qt-action@v5
+      uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
       env:
         AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
       with:
@@ -677,7 +677,7 @@ jobs:
         pip install conan
 
     - name: Cache Conan Packages
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.conan2
         key: android-build-v2-${{ hashFiles('./source/conanfile.py', './source/tools/conan/profiles/scwx-android_*') }}
@@ -731,7 +731,7 @@ jobs:
 
     - name: Emulator smoke test
       if: ${{ steps.locate_apk.outputs.apk_path != '' }}
-      uses: reactivecircus/android-emulator-runner@v2
+      uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
       with:
         api-level: 33
         arch: x86_64
@@ -750,7 +750,7 @@ jobs:
         adb logcat -d > source/build/android-x86_64-release/ci-logs/logcat.txt || true
 
     - name: Upload Android Artifacts
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: android-x86_64
         path: |

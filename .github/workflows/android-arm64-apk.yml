@@ -38,7 +38,7 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v4.0.0
+        uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
         with:
           cmdline-tools-version: 14742923
           accept-android-sdk-licenses: true
@@ -51,7 +51,7 @@ jobs:
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}" >> "$GITHUB_ENV"
 
       - name: Install Qt for Android
-        uses: jdpurcell/install-qt-action@v5
+        uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
         env:
           AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
         with:
@@ -116,7 +116,7 @@ jobs:
           echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: supercell-wx-android-arm64-apk
           path: |

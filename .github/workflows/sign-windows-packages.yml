@@ -50,7 +50,7 @@ jobs:
         submodules: recursive
 
     - name: Install Qt
-      uses: jdpurcell/install-qt-action@v5
+      uses: jdpurcell/install-qt-action@fc3306610123da3a5880d5c62e60debadcde18aa # v5
       env:
         AQT_CONFIG: ${{ github.workspace }}/source/tools/aqt-settings.ini
       with:
@@ -127,20 +127,20 @@ jobs:
 
     - name: Upload Unsigned Artifacts (Windows)
       id: upload-unsigned-windows-artifacts
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ matrix.windows_artifact_name }}
         path: ${{ github.workspace }}/supercell-wx/
 
     - name: Upload Debug Artifacts (Windows)
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ matrix.windows_artifact_name }}-debug
         path: ${{ github.workspace }}/build/Release/bin/*.pdb
 
     - name: Sign Artifacts (Windows)
       id: sign-windows-artifacts
-      uses: signpath/github-action-submit-signing-request@v2
+      uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
       with:
         api-token:           ${{ secrets.SIGNPATH_API_TOKEN }}
         organization-id:     ${{ env.SIGNPATH_ORGANIZATION_ID }}
@@ -152,7 +152,7 @@ jobs:
         output-artifact-directory: ${{ env.SIGNED_ARTIFACTS_DIR }}
 
     - name: Upload Signed Artifacts (Windows)
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ matrix.signed_windows_artifact_name }}
         path: ${{ env.SIGNED_ARTIFACTS_DIR }}
@@ -178,14 +178,14 @@ jobs:
 
     - name: Upload Unsigned Installer (Windows)
       id: upload-unsigned-installer
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ matrix.unsigned_installer_artifact_name }}
         path: ${{ github.workspace }}/build/supercell-wx-*.msi*
 
     - name: Sign Installer (Windows)
       id: sign-windows-installer
-      uses: signpath/github-action-submit-signing-request@v2
+      uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
       with:
         api-token:           ${{ secrets.SIGNPATH_API_TOKEN }}
         organization-id:     ${{ env.SIGNPATH_ORGANIZATION_ID }}
@@ -197,7 +197,7 @@ jobs:
         output-artifact-directory: ${{ env.SIGNED_INSTALLER_DIR }}
 
     - name: Upload Signed Installer (Windows)
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ matrix.signed_installer_artifact_name }}
         path: ${{ env.SIGNED_INSTALLER_DIR }}/**/*.msi
