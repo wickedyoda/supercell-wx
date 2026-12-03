@@ -88,6 +88,15 @@ jobs:
             --settings:all build_type=Release \
             --output-folder ./build/conan/
 
+      - name: Create the virtual environment CMake expects
+        shell: bash
+        run: |
+          # CMakeLists points Python3 at $SCWX_VIRTUAL_ENV; the desktop workflows create
+          # it, the Android one did not, so configure died with
+          # "Could NOT find Python3 (missing: Interpreter)".
+          cd source
+          test -x .venv/bin/python || python3 -m venv .venv
+
       - name: Configure Android Build
         shell: bash
         run: |
