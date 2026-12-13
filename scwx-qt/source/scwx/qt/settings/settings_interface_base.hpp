@@ -12,7 +12,9 @@ class SettingsInterfaceBase
 {
 public:
    explicit SettingsInterfaceBase();
-   ~SettingsInterfaceBase();
+   // Virtual so a derived settings interface can be destroyed through a base
+   // pointer without undefined behaviour
+   virtual ~SettingsInterfaceBase();
 
    SettingsInterfaceBase(const SettingsInterfaceBase&)            = delete;
    SettingsInterfaceBase& operator=(const SettingsInterfaceBase&) = delete;
