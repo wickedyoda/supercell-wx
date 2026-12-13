@@ -34,7 +34,11 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          queries: security-and-quality
+          # Security queries only: the quality suite (short-global-name,
+          # poorly-documented-function, equality-on-floats, ...) buried the
+          # security signal under ~700 style notes. Style is gated by
+          # clang-tidy and clang-format in the CI workflow.
+          queries: security-extended
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@3599b3baa15b485a2e49ef411a7a4bb2452e7f93 # v3.30.5
