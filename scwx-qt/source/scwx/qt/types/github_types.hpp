@@ -23,6 +23,9 @@ struct ReleaseAsset
    std::string name_ {};
    std::string contentType_ {};
    std::string browserDownloadUrl_ {};
+   // SHA-256 of the asset as published by the GitHub API ("sha256:<hex>").
+   // Empty for assets uploaded before GitHub started recording digests.
+   std::string digest_ {};
 };
 
 /**

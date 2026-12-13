@@ -5,17 +5,90 @@
 #include <scwx/qt/manager/download_manager.hpp>
 #include <scwx/qt/manager/font_manager.hpp>
 #include <scwx/qt/ui/download_dialog.hpp>
+#include <scwx/util/digest.hpp>
 #include <scwx/util/logger.hpp>
 
 #include <QDesktopServices>
 #include <QFontDatabase>
+#include <QMessageBox>
 #include <QProcess>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <fstream>
+#include <string_view>
+#include <vector>
+
+#include <openssl/evp.h>
 
 namespace scwx::qt::ui
 {
 
 static const std::string logPrefix_ = "scwx::qt::ui::update_dialog";
 static const auto        logger_    = scwx::util::Logger::Create(logPrefix_);
+
+// Verify the downloaded installer against the SHA-256 the GitHub release API
+// published for that asset. Without this the application executes whatever
+// bytes arrived over the connection, trusting transport security alone.
+static bool VerifyInstallerDigest(const std::filesystem::path& installer,
+                                  const std::string&           expectedDigest)
+{
+   static constexpr std::string_view kSha256Prefix {"sha256:"};
+
+   if (expectedDigest.empty())
+   {
+      logger_->error(
+         "Update asset has no published digest, refusing to run "
+         "it: {}",
+         installer.string());
+      return false;
+   }
+
+   if (!expectedDigest.starts_with(kSha256Prefix))
+   {
+      logger_->error("Unsupported update digest algorithm: {}", expectedDigest);
+      return false;
+   }
+
+   std::ifstream input {installer, std::ios::binary};
+   if (!input)
+   {
+      logger_->error("Could not open downloaded update for verification");
+      return false;
+   }
+
+   std::vector<std::uint8_t> digest {};
+   if (!scwx::util::ComputeDigest(EVP_sha256(), input, digest))
+   {
+      logger_->error("Could not compute SHA-256 of the downloaded update");
+      return false;
+   }
+
+   std::string calculated {};
+   calculated.reserve(digest.size() * 2);
+   static constexpr char kHex[] = "0123456789abcdef";
+   for (auto byte : digest)
+   {
+      calculated.push_back(kHex[(byte >> 4) & 0x0F]);
+      calculated.push_back(kHex[byte & 0x0F]);
+   }
+
+   std::string expected {expectedDigest.substr(kSha256Prefix.size())};
+   std::transform(expected.begin(),
+                  expected.end(),
+                  expected.begin(),
+                  [](unsigned char c) { return std::tolower(c); });
+
+   if (calculated != expected)
+   {
+      logger_->error(
+         "Update digest mismatch: expected {}, got {}", expected, calculated);
+      return false;
+   }
+
+   return true;
+}
 
 class UpdateDialog::Impl
 {
@@ -33,6 +106,7 @@ public:
    std::string downloadUrl_ {};
    std::string installUrl_ {};
    std::string installFilename_ {};
+   std::string installDigest_ {};
 };
 
 UpdateDialog::UpdateDialog(QWidget* parent) :
@@ -99,6 +173,7 @@ void UpdateDialog::Impl::HandleAsset(const types::gh::ReleaseAsset& asset)
       self_->ui->installUpdateButton->setVisible(true);
       installUrl_      = asset.browserDownloadUrl_;
       installFilename_ = asset.name_;
+      installDigest_   = asset.digest_;
    }
 #else
    Q_UNUSED(asset)
@@ -163,6 +238,24 @@ void UpdateDialog::on_installUpdateButton_clicked()
             std::filesystem::path installerPackage =
                request->destination_path();
             installerPackage.make_preferred();
+
+            if (!VerifyInstallerDigest(installerPackage, p->installDigest_))
+            {
+               // Do not execute unverified bytes. Remove the download so a
+               // retry cannot silently reuse it.
+               std::error_code error;
+               std::filesystem::remove(installerPackage, error);
+
+               QMessageBox::critical(
+                  this,
+                  tr("Update Failed"),
+                  tr("The downloaded update could not be verified against the "
+                     "published SHA-256 digest, so it was not run. Please "
+                     "download the update manually from the release page."));
+
+               ui->installUpdateButton->setEnabled(true);
+               return;
+            }
 
             logger_->info("Launching application installer: {}",
                           installerPackage.string());

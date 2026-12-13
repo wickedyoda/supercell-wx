@@ -23,6 +23,12 @@ ReleaseAsset tag_invoke(boost::json::value_to_tag<ReleaseAsset>,
    asset.contentType_        = jo.at("content_type").as_string();
    asset.browserDownloadUrl_ = jo.at("browser_download_url").as_string();
 
+   // Optional parameters
+   if (jo.contains("digest") && jo.at("digest").is_string())
+   {
+      asset.digest_ = jo.at("digest").as_string();
+   }
+
    return asset;
 }
 
