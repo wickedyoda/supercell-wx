@@ -8,6 +8,7 @@
 #include <scwx/network/cpr.hpp>
 #include <scwx/util/json.hpp>
 #include <scwx/util/logger.hpp>
+#include <scwx/util/url.hpp>
 
 #include <atomic>
 #include <shared_mutex>
@@ -490,12 +491,13 @@ void PlacefileManager::AddUrl(const std::string& urlString,
                           { return record->name_ == normalizedUrl; });
    if (it != p->placefileRecords_.end())
    {
-      logger_->debug("Placefile already added: {}", normalizedUrl);
+      logger_->debug("Placefile already added: {}",
+                     scwx::util::RedactUrl(normalizedUrl));
       return;
    }
 
    // Placefile is new, proceed with adding
-   logger_->info("AddUrl: {}", normalizedUrl);
+   logger_->info("AddUrl: {}", scwx::util::RedactUrl(normalizedUrl));
 
    // Add an empty placefile record for the new URL
    auto& record =
@@ -530,12 +532,13 @@ void PlacefileManager::RemoveUrl(const std::string& urlString)
                           { return record->name_ == urlString; });
    if (it == p->placefileRecords_.end())
    {
-      logger_->debug("Placefile doesn't exist: {}", urlString);
+      logger_->debug("Placefile doesn't exist: {}",
+                     scwx::util::RedactUrl(urlString));
       return;
    }
 
    // Placefile exists, proceed with removing
-   logger_->info("RemoveUrl: {}", urlString);
+   logger_->info("RemoveUrl: {}", scwx::util::RedactUrl(urlString));
 
    // Remove record
    p->placefileRecords_.erase(it);

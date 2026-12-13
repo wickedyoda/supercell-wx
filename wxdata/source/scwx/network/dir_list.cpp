@@ -3,6 +3,7 @@
 #include <scwx/network/dir_list.hpp>
 #include <scwx/network/cpr.hpp>
 #include <scwx/util/logger.hpp>
+#include <scwx/util/url.hpp>
 
 #if defined(_MSC_VER)
 #   pragma warning(push, 0)
@@ -87,7 +88,7 @@ std::vector<DirListRecord> DirList(const std::string& baseUrl)
 {
    using namespace std::chrono;
 
-   logger_->trace("DirList: {}", baseUrl);
+   logger_->trace("DirList: {}", scwx::util::RedactUrl(baseUrl));
 
    ::cpr::Response response =
       ::cpr::Get(::cpr::Url {baseUrl},

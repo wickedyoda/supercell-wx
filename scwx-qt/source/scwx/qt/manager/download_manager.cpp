@@ -2,6 +2,7 @@
 #include <scwx/network/cpr.hpp>
 #include <scwx/util/digest.hpp>
 #include <scwx/util/logger.hpp>
+#include <scwx/util/url.hpp>
 
 #include <fstream>
 
@@ -180,7 +181,8 @@ void DownloadManager::Impl::DownloadSync(
 
       if (request->IsCanceled())
       {
-         logger_->info("Download request cancelled: {}", request->url());
+         logger_->info("Download request cancelled: {}",
+                       scwx::util::RedactUrl(request->url()));
 
          reason = request::DownloadRequest::CompleteReason::Canceled;
       }
@@ -264,7 +266,8 @@ void DownloadManager::Impl::DownloadSync(
       }
    }
 
-   logger_->info("Download complete: {}", request->url());
+   logger_->info("Download complete: {}",
+                 scwx::util::RedactUrl(request->url()));
    Q_EMIT request->RequestComplete(
       request::DownloadRequest::CompleteReason::OK);
 }
