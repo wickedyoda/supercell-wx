@@ -80,9 +80,7 @@ jobs:
           cd "${RUNNER_TEMP}/qt-src"
           NDK_ROOT="${ANDROID_HOME}/ndk/${{ inputs.ndk_version }}"
           test -d "${NDK_ROOT}" || { echo "NDK not found at ${NDK_ROOT}"; ls "${ANDROID_HOME}/ndk"; exit 1; }
-          readarray -t MODS < <(echo "${{ inputs.submodules }}" | tr ',' '\n')
-          SUBSET=()
-          for m in "${MODS[@]}"; do SUBSET+=("-submodules" "$m"); done
+          SUBSET=("-submodules" "$(echo "${{ inputs.submodules }}" | tr -d ' ')")
 
           # Bit 1: -android-ndk-platform (6.10; -android-platform was removed)
           # Bit 2: one comma-joined -Wl token, because configure re-splits on spaces
