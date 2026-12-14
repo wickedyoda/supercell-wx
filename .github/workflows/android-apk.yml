@@ -208,12 +208,13 @@ jobs:
         export PATH="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
         cd "$SRC"
         ./Configure android-arm64 -D__ANDROID_API__=33 no-tests no-apps no-docs \
-          shared no-legacy --prefix="$OUT" "$PAGE"
+          shared no-legacy --prefix="$OUT" --libdir=lib "$PAGE"
         make -j"$(nproc)" build_sw
         make install_sw
         # fail here, not at packaging, if the linker ignored the flag
         READELF="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-        for f in "$OUT"/lib/libssl.so.3 "$OUT"/lib/libcrypto.so.3; do
+        for f in "$(find "$OUT" -name 'libssl.so.3' | head -1)" "$(find "$OUT" -name 'libcrypto.so.3' | head -1)"; do
+          [ -f "$f" ] || { echo "OpenSSL shared library missing under $OUT"; find "$OUT" -name 'lib*.so*' | head; exit 1; }
           a=$("$READELF" -lW "$f" | awk '/LOAD/{print $NF; exit}')
           echo "$(basename "$f") alignment: $a"
           case "$a" in 0x4000|0x10000) ;; *) echo "NOT 16 KB ALIGNED: $f"; exit 1 ;; esac
