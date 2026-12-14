@@ -338,6 +338,6 @@ jobs:
         else
           gh release create "$TAG" "$OUT" "$OUT.sha256" \
             --title "$TITLE" \
-            --notes "First Android build of Supercell Wx — arm64-v8a, Qt ${QT_VERSION}, NDK ${NDK_VERSION}, minSdk 33, targetSdk 34, built from ${GITHUB_SHA}. This is an early port: install it on a device and report failures via logcat tag scwx." \
+            --notes "Android build of Supercell Wx — arm64-v8a, Qt ${QT_VERSION} built for 16 KB memory pages, NDK ${NDK_VERSION}, minSdk 33, targetSdk 34, built from ${GITHUB_SHA}. Every packaged library is 16 KB aligned and the package is zipaligned at 16 KB before signing, so it loads on Android 15/16 devices with 16 KB pages (Pixel 11 included). Report failures via logcat tag scwx." \
             --latest=false
         fi
