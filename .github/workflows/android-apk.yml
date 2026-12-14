@@ -22,9 +22,8 @@ on:
         description: 'Release title (defaults to the tag)'
         required: false
         type: string
-  push:
-    branches:
-      - android-apk-arm64
+  # No push trigger: the build needs a qt_run_id from the Qt workflow, so a
+  # branch push cannot produce a valid package on its own.
 
 permissions:
   contents: write
