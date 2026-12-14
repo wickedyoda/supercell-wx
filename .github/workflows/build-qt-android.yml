@@ -96,7 +96,7 @@ jobs:
             -android-ndk "${NDK_ROOT}" \
             -qt-host-path "${RUNNER_TEMP}/hostqt/${{ inputs.qt_version }}/gcc_64" \
             -prefix "${RUNNER_TEMP}/qt-install" \
-            -skip qtwebengine,qtdoc,qtspeech \
+            -skip qtwebengine,qtdoc,qtspeech,qtquick3d,qtquick3dphysics,qtquick3dhelpers \
             "${SUBSET[@]}" \
             -- \
             -DCMAKE_SHARED_LINKER_FLAGS="$LINKFLAGS" \
