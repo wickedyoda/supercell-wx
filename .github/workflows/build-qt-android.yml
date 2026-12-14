@@ -1,0 +1,139 @@
+name: Build Qt for Android (16 KB)
+
+# The Qt OSS Android repository stops at 6.7.x, which predates 16 KB page-size
+# support (Qt added it in 6.9.3/6.8.5 and made it default from 6.10). Devices
+# such as the Pixel 11 use 16 KB pages and refuse to load 4 KB-aligned native
+# libraries, so the Android package has to be built against Qt >= 6.10.
+#
+# This workflow builds Qt from source for Android arm64 with
+# -Wl,-z,max-page-size=16384 and publishes the install tree as an artifact the
+# APK workflow can consume.
+
+on:
+  workflow_dispatch:
+    inputs:
+      qt_version:
+        description: 'Qt version to build (source tarball must exist)'
+        required: true
+        default: '6.10.3'
+      submodules:
+        description: 'Comma separated module subset'
+        required: true
+        default: 'qtbase'
+      ndk_version:
+        description: 'Android NDK version'
+        required: true
+        default: '27.2.12479018'
+      android_platform:
+        description: 'Android platform/API level'
+        required: true
+        default: '34'
+
+permissions:
+  contents: read
+
+jobs:
+  build-qt-android:
+    name: qt-${{ inputs.qt_version }}-android-arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup Ubuntu Environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build p7zip-full libgl1-mesa-dev libglu1-mesa-dev \
+            libxkbcommon-dev libfontconfig1-dev libfreetype6-dev \
+            libx11-xcb-dev libxcb1-dev libxkbcommon-x11-dev \
+            patchelf xz-utils
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@651bceb6f9ca583f16b8d75b62c36ded2ae6fc9c # v4.0.0
+        with:
+          cmdline-tools-version: 14742923
+          accept-android-sdk-licenses: true
+          packages: "platform-tools platforms;android-${{ inputs.android_platform }} build-tools;34.0.0 ndk;${{ inputs.ndk_version }}"
+
+      - name: Setup Python and host Qt
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install aqtinstall
+          python3 -m aqt install-qt linux desktop "${{ inputs.qt_version }}" linux_gcc_64 \
+            -O "${RUNNER_TEMP}/hostqt"
+
+      - name: Fetch Qt sources
+        run: |
+          V="${{ inputs.qt_version }}"
+          MAJOR_MINOR="${V%.*}"
+          URL="https://download.qt.io/official_releases/qt/${MAJOR_MINOR}/${V}/single/qt-everywhere-src-${V}.tar.xz"
+          echo "Fetching ${URL}"
+          curl -fL --retry 3 -o "${RUNNER_TEMP}/qt-src.tar.xz" "${URL}"
+          mkdir -p "${RUNNER_TEMP}/qt-src"
+          tar -xJf "${RUNNER_TEMP}/qt-src.tar.xz" -C "${RUNNER_TEMP}/qt-src" --strip-components=1
+
+      - name: Configure Qt for Android
+        run: |
+          cd "${RUNNER_TEMP}/qt-src"
+          NDK_ROOT="${ANDROID_HOME}/ndk/${{ inputs.ndk_version }}"
+          test -d "${NDK_ROOT}" || { echo "NDK not found at ${NDK_ROOT}"; ls "${ANDROID_HOME}/ndk"; exit 1; }
+          readarray -t MODS < <(echo "${{ inputs.submodules }}" | tr ',' '\n')
+          SUBSET=()
+          for m in "${MODS[@]}"; do SUBSET+=("-submodules" "$m"); done
+
+          ./configure -release -opensource -confirm-license \
+            -nomake examples -nomake tests \
+            -android-abis arm64-v8a \
+            -android-platform "android-${{ inputs.android_platform }}" \
+            -android-ndk "${NDK_ROOT}" \
+            -qt-host-path "${RUNNER_TEMP}/hostqt/${{ inputs.qt_version }}/gcc_64" \
+            -prefix "${RUNNER_TEMP}/qt-install" \
+            -skip qtwebengine -skip qtdoc -skip qtspeech \
+            "${SUBSET[@]}" \
+            -- \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+            -DCMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+          echo "configure exit: $?"
+
+      - name: Build Qt
+        run: |
+          cd "${RUNNER_TEMP}/qt-src"
+          cmake --build . --parallel "$(nproc)"
+
+      - name: Install Qt
+        run: |
+          cd "${RUNNER_TEMP}/qt-src"
+          cmake --install .
+
+      - name: Verify 16 KB alignment
+        run: |
+          set -euo pipefail
+          READELF="${ANDROID_HOME}/ndk/${{ inputs.ndk_version }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          fail=0
+          while IFS= read -r lib; do
+            align=$("$READELF" -lW "$lib" | awk '/LOAD/{print $NF; exit}')
+            printf '%-60s %s\n' "$(basename "$lib")" "$align"
+            case "$align" in
+              0x4000|0x10000) ;;
+              *) echo "NOT 16 KB ALIGNED: $lib"; fail=1 ;;
+            esac
+          done < <(find "${RUNNER_TEMP}/qt-install" -name '*.so' | sort)
+          exit "$fail"
+
+      - name: Package Qt install tree
+        run: |
+          cd "${RUNNER_TEMP}"
+          tar -cJf qt-install-android-arm64.tar.xz qt-install
+          ls -la qt-install-android-arm64.tar.xz
+
+      - name: Upload Qt artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qt-${{ inputs.qt_version }}-android-arm64
+          path: ${{ runner.temp }}/qt-install-android-arm64.tar.xz
+          if-no-files-found: error
+          retention-days: 30
