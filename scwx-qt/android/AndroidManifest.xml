@@ -35,14 +35,6 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
 
-        <!-- androiddeployqt replaces this placeholder with the name of the main
-             library (supercell-wx). QtLoader builds the loadLibrary() name from
-             it: lib<name>_<abi>.so. Without this meta-data it asks for
-             lib_arm64-v8a.so and the process dies in UnsatisfiedLinkError. -->
-        <meta-data
-            android:name="android.app.lib_name"
-            android:value="-- %%INSERT_APP_LIB_NAME%% --" />
-
         <!-- Main activity -->
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
@@ -50,6 +42,15 @@
             android:configChanges="locale|fontScale|keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|uiMode"
             android:screenOrientation="sensorLandscape"
             android:exported="true">
+
+            <!-- QtLoader reads this from the ACTIVITY's meta-data (its
+                 m_contextInfo is an ActivityInfo, not the application's).
+                 Placed under <application> it is invisible to Qt, the library
+                 name stays empty, and the process dies asking for
+                 lib_arm64-v8a.so. androiddeployqt fills in the placeholder. -->
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
