@@ -213,7 +213,13 @@ jobs:
         make install_sw
         # fail here, not at packaging, if the linker ignored the flag
         READELF="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-        for f in "$(find "$OUT" -name 'libssl.so.3' | head -1)" "$(find "$OUT" -name 'libcrypto.so.3' | head -1)"; do
+        # Android's OpenSSL config names the libraries libssl.so / libcrypto.so
+        # (no version suffix); accept either.
+        SSL_LIB=$(find "$OUT" \( -name 'libssl.so.3' -o -name 'libssl.so' \) | head -1)
+        CRYPTO_LIB=$(find "$OUT" \( -name 'libcrypto.so.3' -o -name 'libcrypto.so' \) | head -1)
+        echo "SSL_LIB=$SSL_LIB" >> "$GITHUB_ENV"
+        echo "CRYPTO_LIB=$CRYPTO_LIB" >> "$GITHUB_ENV"
+        for f in "$SSL_LIB" "$CRYPTO_LIB"; do
           [ -f "$f" ] || { echo "OpenSSL shared library missing under $OUT"; find "$OUT" -name 'lib*.so*' | head; exit 1; }
           a=$("$READELF" -lW "$f" | awk '/LOAD/{print $NF; exit}')
           echo "$(basename "$f") alignment: $a"
@@ -231,8 +237,8 @@ jobs:
         "${STRIP}" --strip-unneeded "${LIBS_DIR}/libsupercell-wx_${ANDROID_ABI}.so"
         # Qt's Android TLS backend globs for libssl.* / libcrypto.*; Gradle only
         # packages files ending in .so, hence the underscore naming.
-        cp -L "${OPENSSL_SHARED_DIR}/lib/libssl.so.3"    "${LIBS_DIR}/libssl_3.so"
-        cp -L "${OPENSSL_SHARED_DIR}/lib/libcrypto.so.3" "${LIBS_DIR}/libcrypto_3.so"
+        cp -L "${SSL_LIB}"    "${LIBS_DIR}/libssl_3.so"
+        cp -L "${CRYPTO_LIB}" "${LIBS_DIR}/libcrypto_3.so"
         # libssl/libcrypto keep their versioned SONAMEs inside the archives,
         # which would not match the renamed files Gradle can package
         if [ -f "${LIBS_DIR}/libcrypto_3.so" ]; then
