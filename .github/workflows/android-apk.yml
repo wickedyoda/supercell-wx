@@ -69,6 +69,22 @@ jobs:
         restore-keys: |
           gradle-android-${{ runner.os }}-
 
+    # Maven Central 429s the shared runner IPs; Google's GCS mirror serves the
+    # same artifacts without that limit.
+    - name: Add a Maven Central mirror for Gradle
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+        def mirror = "https://maven-central.storage-download.googleapis.com/maven2"
+        allprojects {
+          buildscript { repositories { maven { url mirror } } }
+          repositories { maven { url mirror } }
+        }
+        settingsEvaluated { s ->
+          s.pluginManagement.repositories { maven { url mirror } }
+        }
+        EOF
+
     - name: Setup Ubuntu Environment
       run: |
         sudo apt-get update
@@ -292,12 +308,24 @@ jobs:
         BUILD_DIR="build/android-${ANDROID_ABI}-release"
         SETTINGS=$(find "${BUILD_DIR}" -name 'android-*-deployment-settings.json' | head -1)
         echo "Deployment settings: ${SETTINGS}"
-        "${RUNNER_TEMP}/Qt/${QT_VERSION}/gcc_64/bin/androiddeployqt" \
-          --input "${SETTINGS}" \
-          --output "${BUILD_DIR}/android-build" \
-          --android-platform "${ANDROID_PLATFORM}" \
-          --release \
-          --apk "${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-unsigned.apk"
+        # Maven Central rate-limits anonymous resolution (HTTP 429) from shared
+        # runner IPs; Gradle cannot retry that itself, so the packaging step is
+        # attempted a few times with a growing pause.
+        attempt=1
+        until "${RUNNER_TEMP}/Qt/${QT_VERSION}/gcc_64/bin/androiddeployqt" \
+                --input "${SETTINGS}" \
+                --output "${BUILD_DIR}/android-build" \
+                --android-platform "${ANDROID_PLATFORM}" \
+                --release \
+                --apk "${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-unsigned.apk"; do
+          if [ "$attempt" -ge 3 ]; then
+            echo "androiddeployqt failed after ${attempt} attempts"
+            exit 1
+          fi
+          echo "androiddeployqt attempt ${attempt} failed; pausing before retry"
+          attempt=$((attempt + 1))
+          sleep 90
+        done
 
     # 16 KB page-size devices load native code straight out of the package, so
     # the stored .so entries must sit on a 16 KB boundary before signing.
