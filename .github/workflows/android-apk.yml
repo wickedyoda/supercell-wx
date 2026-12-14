@@ -150,6 +150,7 @@ jobs:
           --remote conancenter \
           --build missing \
           --build geos/* --build libiconv/* --build libpng/* \
+          -o "libiconv/*:shared=False" \
           -c tools.build:sharedlinkflags="$PAGELINK" \
           -c tools.build:exelinkflags="$PAGELINK" \
           --profile:build scwx-linux_gcc-13 \
@@ -206,6 +207,7 @@ jobs:
           -c tools.build:sharedlinkflags="$PAGELINK" \
           -c tools.build:exelinkflags="$PAGELINK" \
           -o "openssl/*:shared=True" \
+          -o "libiconv/*:shared=False" \
           --settings:all build_type=Release \
           --output-folder ./build/conan-openssl-shared/
 
@@ -237,10 +239,18 @@ jobs:
           patchelf --set-soname libssl_3.so "${LIBS_DIR}/libssl_3.so"
           patchelf --replace-needed libcrypto.so.3 libcrypto_3.so "${LIBS_DIR}/libssl_3.so"
         fi
-        for n in libiconv.so libcharset.so; do
-          src=$(find ~/.conan2 -name "$n" -type f 2>/dev/null | grep -v '/b/build' | head -1 || true)
-          [ -n "$src" ] && cp -L "$src" "${LIBS_DIR}/"
-        done
+        # libiconv is built statically for Android (its autotools build ignores the
+        # page-size linker conf, producing a 4 KB libcharset.so). Only ship a shared
+        # copy if the application genuinely links against one.
+        if "${READELF:-${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf}" -d \
+             "${LIBS_DIR}/libsupercell-wx_${ANDROID_ABI}.so" | grep -q 'libiconv\.so'; then
+          for n in libiconv.so libcharset.so; do
+            src=$(find ~/.conan2 -name "$n" -type f 2>/dev/null | grep -v '/b/build' | head -1 || true)
+            [ -n "$src" ] && cp -L "$src" "${LIBS_DIR}/"
+          done
+        else
+          echo "libiconv linked statically; no shared copy packaged"
+        fi
         ls -la "${LIBS_DIR}"
 
     - name: Restore signing keystore
