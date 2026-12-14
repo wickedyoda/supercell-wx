@@ -84,19 +84,23 @@ jobs:
           SUBSET=()
           for m in "${MODS[@]}"; do SUBSET+=("-submodules" "$m"); done
 
+          # Bit 1: -android-ndk-platform (6.10; -android-platform was removed)
+          # Bit 2: one comma-joined -Wl token, because configure re-splits on spaces
+          LINKFLAGS="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
           ./configure -release -opensource -confirm-license \
             -nomake examples -nomake tests \
             -android-abis arm64-v8a \
-            -android-platform "android-${{ inputs.android_platform }}" \
+            -android-ndk-platform "android-${{ inputs.android_platform }}" \
+            -android-sdk "${ANDROID_HOME}" \
             -android-ndk "${NDK_ROOT}" \
             -qt-host-path "${RUNNER_TEMP}/hostqt/${{ inputs.qt_version }}/gcc_64" \
             -prefix "${RUNNER_TEMP}/qt-install" \
-            -skip qtwebengine -skip qtdoc -skip qtspeech \
+            -skip qtwebengine,qtdoc,qtspeech \
             "${SUBSET[@]}" \
             -- \
-            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
-            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
-            -DCMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+            -DCMAKE_SHARED_LINKER_FLAGS="$LINKFLAGS" \
+            -DCMAKE_MODULE_LINKER_FLAGS="$LINKFLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="$LINKFLAGS"
           echo "configure exit: $?"
 
       - name: Build Qt
