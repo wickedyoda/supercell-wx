@@ -248,7 +248,10 @@ jobs:
         fi
         if [ -f "${LIBS_DIR}/libssl_3.so" ]; then
           patchelf --set-soname libssl_3.so "${LIBS_DIR}/libssl_3.so"
-          patchelf --replace-needed libcrypto.so.3 libcrypto_3.so "${LIBS_DIR}/libssl_3.so"
+          # Android's OpenSSL records the dependency as libcrypto.so, other
+          # targets as libcrypto.so.3; the packaged name is libcrypto_3.so.
+          patchelf --replace-needed libcrypto.so libcrypto_3.so "${LIBS_DIR}/libssl_3.so" || true
+          patchelf --replace-needed libcrypto.so.3 libcrypto_3.so "${LIBS_DIR}/libssl_3.so" || true
         fi
         # libiconv is built statically for Android (its autotools build ignores the
         # page-size linker conf, producing a 4 KB libcharset.so). Only ship a shared
