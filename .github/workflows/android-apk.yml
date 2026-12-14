@@ -130,7 +130,8 @@ jobs:
       run: |
         # 16 KB page alignment: shared libraries are dlopen'd by the linker on
         # 16 KB-page devices, so they must carry the same alignment as Qt.
-        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+        # Conan wants a list for these confs, not a single string
+        PAGELINK='["-Wl,-z,max-page-size=16384","-Wl,-z,common-page-size=16384"]'
         .venv/bin/conan config install ./tools/conan/profiles -tf profiles
         .venv/bin/conan install . \
           --remote conancenter \
@@ -147,7 +148,8 @@ jobs:
 
     - name: Configure Android Build
       run: |
-        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+        # CMake wants one space-separated string here
+        PAGELINK="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
         cmake --preset android-${ANDROID_ABI}-release \
           -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="" \
           -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
@@ -179,7 +181,8 @@ jobs:
         # The application links OpenSSL statically (Gradle cannot package a
         # libssl.so.3), but Qt's Android TLS backend dlopens the shared
         # library at runtime, so a shared copy is built purely for packaging.
-        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+        # Conan wants a list for these confs, not a single string
+        PAGELINK='["-Wl,-z,max-page-size=16384","-Wl,-z,common-page-size=16384"]'
         .venv/bin/conan install . \
           --remote conancenter \
           --build missing \
