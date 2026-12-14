@@ -1,14 +1,19 @@
 name: Android APK
 
 # Builds the arm64-v8a Android package for Supercell Wx and publishes it to a
-# GitHub release. The recipe mirrors the verified local cross-build: Qt 6.7.3
-# for Android (the last Qt release that publishes qtmultimedia / qtpositioning
-# / qtserialport for Android), NDK 27.2, Conan dependencies built for armv8,
-# then androiddeployqt.
+# GitHub release. Qt comes from the Build Qt for Android (16 KB) workflow:
+# Qt 6.7.x is the last release with published Android binaries, but it predates
+# 16 KB page-size support, and any device with 16 KB pages (Pixel 11 and later)
+# refuses to load 4 KB-aligned libraries. The package must therefore be built
+# against a Qt >= 6.10 tree produced with -Wl,-z,max-page-size=16384.
 
 on:
   workflow_dispatch:
     inputs:
+      qt_run_id:
+        description: 'Run id of Build Qt for Android (16 KB) providing the Qt tree (required)'
+        required: true
+        type: string
       release_tag:
         description: 'Release tag to publish (e.g. v0.5.6-android.1). Empty = artifact only.'
         required: false
@@ -29,7 +34,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  QT_VERSION: 6.7.3
+  QT_VERSION: 6.10.3
   ANDROID_ABI: arm64-v8a
   ANDROID_PLATFORM: android-34
   NDK_VERSION: 27.2.12479018
@@ -94,17 +99,23 @@ jobs:
         .venv/bin/aqt install-qt linux desktop "${QT_VERSION}" linux_gcc_64 \
           -O "${RUNNER_TEMP}/Qt"
 
-    # aqtinstall cannot resolve Android architectures for current Qt, so the
-    # packages are pulled straight from the Qt repository metadata.
-    - name: Install Qt for Android
+    # Qt for Android is built by the "Build Qt for Android (16 KB)" workflow,
+    # because the public OSS packages stop at 6.7.x and every device with 16 KB
+    # pages refuses 4 KB-aligned libraries.
+    - name: Install Qt for Android (16 KB build)
       env:
-        QT_VERSION_DIR: qt6_7_3/qt6_673
-        QT_ABI: arm64_v8a
+        GH_TOKEN: ${{ github.token }}
+        QT_RUN_ID: ${{ inputs.qt_run_id }}
       run: |
-        QT_DEST="${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}" \
-        QT_VERSION_DIR="${QT_VERSION_DIR}" \
-        QT_ABI="${QT_ABI}" \
-          python3 tools/fetch-qt-android.py
+        mkdir -p "${RUNNER_TEMP}/qt-artifact" "${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}"
+        gh run download "${QT_RUN_ID}" \
+          --repo "${GITHUB_REPOSITORY}" \
+          --name "qt-${QT_VERSION}-android-arm64" \
+          --dir "${RUNNER_TEMP}/qt-artifact"
+        tar -xJf "${RUNNER_TEMP}/qt-artifact/qt-install-android-arm64.tar.xz" \
+          -C "${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}" --strip-components=1
+        test -f "${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}/lib/cmake/Qt6/Qt6Config.cmake" \
+          || { echo "Qt tree is incomplete"; find "${RUNNER_TEMP}/Qt/${QT_VERSION}/android_${ANDROID_ABI}" -maxdepth 2; exit 1; }
 
     - name: Cache Conan Packages
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -118,10 +129,16 @@ jobs:
       env:
         CONAN_CPU_COUNT: 4
       run: |
+        # 16 KB page alignment: shared libraries are dlopen'd by the linker on
+        # 16 KB-page devices, so they must carry the same alignment as Qt.
+        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
         .venv/bin/conan config install ./tools/conan/profiles -tf profiles
         .venv/bin/conan install . \
           --remote conancenter \
           --build missing \
+          --build geos/* --build libiconv/* --build libpng/* \
+          -c tools.build:sharedlinkflags="$PAGELINK" \
+          -c tools.build:exelinkflags="$PAGELINK" \
           --profile:build scwx-linux_gcc-13 \
           --profile:host scwx-android_${ANDROID_ABI} \
           -c tools.android:ndk_path="${ANDROID_NDK}" \
@@ -131,6 +148,7 @@ jobs:
 
     - name: Configure Android Build
       run: |
+        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
         cmake --preset android-${ANDROID_ABI}-release \
           -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="" \
           -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
@@ -147,7 +165,10 @@ jobs:
           -DANDROID_BUILD_CURL=OFF \
           -DANDROID_BUILD_OPENSSL=OFF \
           -DANDROID_BUILD_ZLIB=OFF \
-          -DUSE_OPENSSL=ON
+          -DUSE_OPENSSL=ON \
+          -DCMAKE_SHARED_LINKER_FLAGS="$PAGELINK" \
+          -DCMAKE_MODULE_LINKER_FLAGS="$PAGELINK" \
+          -DCMAKE_EXE_LINKER_FLAGS="$PAGELINK"
 
     - name: Build Android Client
       run: cmake --build build/android-${ANDROID_ABI}-release --target supercell-wx -j"$(nproc)"
@@ -159,6 +180,7 @@ jobs:
         # The application links OpenSSL statically (Gradle cannot package a
         # libssl.so.3), but Qt's Android TLS backend dlopens the shared
         # library at runtime, so a shared copy is built purely for packaging.
+        PAGELINK="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
         .venv/bin/conan install . \
           --remote conancenter \
           --build missing \
@@ -166,6 +188,8 @@ jobs:
           --profile:host scwx-android_${ANDROID_ABI} \
           -c tools.android:ndk_path="${ANDROID_NDK}" \
           -c "tools.build:compiler_executables={\"c\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang\",\"cpp\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++\"}" \
+          -c tools.build:sharedlinkflags="$PAGELINK" \
+          -c tools.build:exelinkflags="$PAGELINK" \
           -o "openssl/*:shared=True" \
           --settings:all build_type=Release \
           --output-folder ./build/conan-openssl-shared/
@@ -208,12 +232,20 @@ jobs:
       env:
         KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       run: |
+        # androiddeployqt can no longer sign for us: the package has to be
+        # zipaligned at 16 KB *before* the signature is applied, so signing is
+        # done explicitly after alignment.
         if [ -n "${KEYSTORE_BASE64}" ]; then
           echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
-          echo "SIGN_ARGS=--sign ${RUNNER_TEMP}/release.keystore ${{ secrets.ANDROID_KEY_ALIAS }} --storepass ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          {
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore"
+            echo "KEYSTORE_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}"
+            echo "KEYSTORE_PASS=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+            echo "HAVE_KEYSTORE=1"
+          } >> "$GITHUB_ENV"
         else
           echo "No keystore secret configured: the APK will be unsigned"
-          echo "SIGN_ARGS=" >> "$GITHUB_ENV"
+          echo "HAVE_KEYSTORE=0" >> "$GITHUB_ENV"
         fi
 
     - name: Package Android APK
@@ -225,8 +257,32 @@ jobs:
           --input "${SETTINGS}" \
           --output "${BUILD_DIR}/android-build" \
           --android-platform "${ANDROID_PLATFORM}" \
-          --release ${SIGN_ARGS} \
-          --apk "${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
+          --release \
+          --apk "${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-unsigned.apk"
+
+    # 16 KB page-size devices load native code straight out of the package, so
+    # the stored .so entries must sit on a 16 KB boundary before signing.
+    - name: Align and sign APK
+      run: |
+        BUILD_DIR="build/android-${ANDROID_ABI}-release"
+        BT="${ANDROID_HOME}/build-tools/34.0.0"
+        IN="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-unsigned.apk"
+        ALIGNED="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-aligned.apk"
+        OUT="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
+        "${BT}/zipalign" -P 16 -f 4 "$IN" "$ALIGNED"
+        if [ "${HAVE_KEYSTORE:-0}" = "1" ]; then
+          "${BT}/apksigner" sign \
+            --ks "${KEYSTORE_PATH}" \
+            --ks-key-alias "${KEYSTORE_ALIAS}" \
+            --ks-pass "pass:${KEYSTORE_PASS}" \
+            --key-pass "pass:${KEYSTORE_PASS}" \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$OUT" "$ALIGNED"
+        else
+          cp "$ALIGNED" "$OUT"
+        fi
+        rm -f "$IN" "$ALIGNED"
+        ls -la "${BUILD_DIR}"/*.apk
 
     - name: Verify APK
       run: |
@@ -236,11 +292,20 @@ jobs:
         unzip -l "$APK" | grep -E 'AndroidManifest.xml|classes.dex|lib/'"${ANDROID_ABI}"'/libsupercell-wx'
         "${BT}/aapt" dump badging "$APK" | grep -E '^package|sdkVersion|targetSdk'
         "${BT}/apksigner" verify --print-certs "$APK"
+        "${BT}/zipalign" -c -P 16 4 "$APK" && echo "zipalign: 16 KB OK"
         # dependency closure: every DT_NEEDED must be bundled or a system lib
         rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
         unzip -q "$APK" 'lib/*' -d /tmp/apkcheck
         cd /tmp/apkcheck/lib/${ANDROID_ABI}
         READELF="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+        # every library must be loadable on a 16 KB-page kernel
+        for l in *.so; do
+          align=$("$READELF" -lW "$l" | awk '/LOAD/{print $NF; exit}')
+          case "$align" in
+            0x4000|0x10000) ;;
+            *) echo "NOT 16 KB ALIGNED: $l ($align)"; exit 1 ;;
+          esac
+        done
         for l in *.so; do "$READELF" -d "$l" 2>/dev/null | awk '/NEEDED/{gsub(/[\[\]]/,"",$5); print $5}'; done \
           | sort -u | while read -r n; do
               [ -e "$n" ] && continue
