@@ -62,7 +62,10 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install aqtinstall
+          # qtshadertools provides the host qsb tool that a target qtshadertools
+          # build needs; the plain desktop package does not ship it.
           python3 -m aqt install-qt linux desktop "${{ inputs.qt_version }}" linux_gcc_64 \
+            -m qtshadertools qtdeclarative \
             -O "${RUNNER_TEMP}/hostqt"
 
       - name: Fetch Qt sources
