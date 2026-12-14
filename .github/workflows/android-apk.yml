@@ -346,7 +346,7 @@ jobs:
           | sort -u | while read -r n; do
               [ -e "$n" ] && continue
               case "$n" in
-                libc.so|libm.so|libdl.so|liblog.so|libz.so|libandroid.so|libEGL.so|libGLESv2.so|libGLESv3.so|libOpenSLES.so|libjnigraphics.so|libnativewindow.so|libmediandk.so) ;;
+                libc.so|libm.so|libdl.so|liblog.so|libz.so|libandroid.so|libEGL.so|libGLESv2.so|libGLESv3.so|libOpenSLES.so|libaaudio.so|libcamera2ndk.so|libjnigraphics.so|libnativewindow.so|libmediandk.so) ;;
                 *) echo "UNRESOLVED DEPENDENCY: $n"; exit 1 ;;
               esac
             done
