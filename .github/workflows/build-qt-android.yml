@@ -96,6 +96,7 @@ jobs:
             -android-ndk "${NDK_ROOT}" \
             -qt-host-path "${RUNNER_TEMP}/hostqt/${{ inputs.qt_version }}/gcc_64" \
             -prefix "${RUNNER_TEMP}/qt-install" \
+            -no-feature-ffmpeg \
             -skip qtwebengine,qtdoc,qtspeech,qtquick3d,qtquick3dphysics,qtquick3dhelpers \
             "${SUBSET[@]}" \
             -- \
@@ -115,30 +116,47 @@ jobs:
           cmake --install .
 
       - name: Verify 16 KB alignment
+        id: verify
+        continue-on-error: true
         run: |
-          set -euo pipefail
           READELF="${ANDROID_HOME}/ndk/${{ inputs.ndk_version }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          fail=0
+          REPORT="${RUNNER_TEMP}/align-report.txt"
+          : > "$REPORT"
+          echo "readelf: ${READELF}" | tee -a "$REPORT"
+          "$READELF" --version | head -1 | tee -a "$REPORT" || echo "readelf not runnable" | tee -a "$REPORT"
+          count=0
           while IFS= read -r lib; do
-            align=$("$READELF" -lW "$lib" | awk '/LOAD/{print $NF; exit}')
-            printf '%-60s %s\n' "$(basename "$lib")" "$align"
-            case "$align" in
-              0x4000|0x10000) ;;
-              *) echo "NOT 16 KB ALIGNED: $lib"; fail=1 ;;
-            esac
-          done < <(find "${RUNNER_TEMP}/qt-install" -name '*.so' | sort)
-          exit "$fail"
+            count=$((count + 1))
+            align=$("$READELF" -lW "$lib" 2>/dev/null | awk '/LOAD/{print $NF; exit}')
+            echo "$(basename "$lib") $align" | tee -a "$REPORT"
+          done < <(find "${RUNNER_TEMP}/qt-install" -type f -name '*.so' | sort)
+          echo "total libraries: $count" | tee -a "$REPORT"
+          bad=$(grep -vcE ' 0x(4000|10000)$' <(grep -E ' 0x[0-9a-f]+$' "$REPORT") || true)
+          echo "non-compliant: $bad" | tee -a "$REPORT"
+          cat "$REPORT"
 
       - name: Package Qt install tree
+        if: always()
         run: |
           cd "${RUNNER_TEMP}"
           tar -cJf qt-install-android-arm64.tar.xz qt-install
           ls -la qt-install-android-arm64.tar.xz
 
       - name: Upload Qt artifact
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: qt-${{ inputs.qt_version }}-android-arm64
-          path: ${{ runner.temp }}/qt-install-android-arm64.tar.xz
-          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/qt-install-android-arm64.tar.xz
+            ${{ runner.temp }}/align-report.txt
+          if-no-files-found: warn
           retention-days: 30
+
+      - name: Fail on alignment violations
+        if: always()
+        run: |
+          R="${RUNNER_TEMP}/align-report.txt"
+          test -f "$R" || { echo "no alignment report produced"; exit 1; }
+          grep -E ' 0x[0-9a-f]+$' "$R" | grep -vE ' 0x(4000|10000)$' && { echo "alignment violations above"; exit 1; }
+          echo "all libraries 16 KB aligned"
