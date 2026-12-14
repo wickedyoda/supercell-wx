@@ -35,7 +35,8 @@ concurrency:
 env:
   QT_VERSION: 6.10.3
   ANDROID_ABI: arm64-v8a
-  ANDROID_PLATFORM: android-34
+  # compileSdk 35: androidx.core 1.16 requires it. targetSdk stays 34.
+  ANDROID_PLATFORM: android-35
   NDK_VERSION: 27.2.12479018
 
 jobs:
@@ -79,7 +80,7 @@ jobs:
       run: |
         yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
         "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-          "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+          "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VERSION}"
         echo "ANDROID_NDK=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
         echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
@@ -279,7 +280,7 @@ jobs:
     - name: Align and sign APK
       run: |
         BUILD_DIR="build/android-${ANDROID_ABI}-release"
-        BT="${ANDROID_HOME}/build-tools/34.0.0"
+        BT="${ANDROID_HOME}/build-tools/35.0.0"
         IN="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-unsigned.apk"
         ALIGNED="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}-aligned.apk"
         OUT="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
@@ -302,7 +303,7 @@ jobs:
       run: |
         BUILD_DIR="build/android-${ANDROID_ABI}-release"
         APK="${BUILD_DIR}/supercell-wx-${ANDROID_ABI}.apk"
-        BT="${ANDROID_HOME}/build-tools/34.0.0"
+        BT="${ANDROID_HOME}/build-tools/35.0.0"
         unzip -l "$APK" | grep -E 'AndroidManifest.xml|classes.dex|lib/'"${ANDROID_ABI}"'/libsupercell-wx'
         "${BT}/aapt" dump badging "$APK" | grep -E '^package|sdkVersion|targetSdk'
         "${BT}/apksigner" verify --print-certs "$APK"
