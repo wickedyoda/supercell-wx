@@ -151,6 +151,8 @@ jobs:
           --build missing \
           --build geos/* --build libiconv/* --build libpng/* \
           -o "libiconv/*:shared=False" \
+          -o "geos/*:shared=False" \
+          -o "libpng/*:shared=False" \
           -c tools.build:sharedlinkflags="$PAGELINK" \
           -c tools.build:exelinkflags="$PAGELINK" \
           --profile:build scwx-linux_gcc-13 \
