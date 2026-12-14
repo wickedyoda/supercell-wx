@@ -190,26 +190,35 @@ jobs:
 
     - name: Build shared OpenSSL for Qt's TLS backend
       env:
-        CONAN_CPU_COUNT: 4
+        OPENSSL_VERSION: 3.6.5
       run: |
         # The application links OpenSSL statically (Gradle cannot package a
-        # libssl.so.3), but Qt's Android TLS backend dlopens the shared
-        # library at runtime, so a shared copy is built purely for packaging.
-        # Conan wants a list for these confs, not a single string
-        PAGELINK='["-Wl,-z,max-page-size=16384","-Wl,-z,common-page-size=16384"]'
-        .venv/bin/conan install . \
-          --remote conancenter \
-          --build missing \
-          --profile:build scwx-linux_gcc-13 \
-          --profile:host scwx-android_${ANDROID_ABI} \
-          -c tools.android:ndk_path="${ANDROID_NDK}" \
-          -c "tools.build:compiler_executables={\"c\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang\",\"cpp\":\"${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++\"}" \
-          -c tools.build:sharedlinkflags="$PAGELINK" \
-          -c tools.build:exelinkflags="$PAGELINK" \
-          -o "openssl/*:shared=True" \
-          -o "libiconv/*:shared=False" \
-          --settings:all build_type=Release \
-          --output-folder ./build/conan-openssl-shared/
+        # libssl.so.3), but Qt's Android TLS backend dlopens the shared library at
+        # runtime. Conan's openssl recipe does not forward the page-size linker
+        # flags, so the shared copy is built directly with OpenSSL's own Configure.
+        PAGE="-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+        SRC="${RUNNER_TEMP}/openssl-src"
+        OUT="${RUNNER_TEMP}/openssl-shared"
+        rm -rf "$SRC" "$OUT"
+        curl -fsSL --retry 3 -o "${RUNNER_TEMP}/openssl.tar.gz" \
+          "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
+        mkdir -p "$SRC"
+        tar -xzf "${RUNNER_TEMP}/openssl.tar.gz" -C "$SRC" --strip-components=1
+        export ANDROID_NDK_ROOT="${ANDROID_NDK}"
+        export PATH="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
+        cd "$SRC"
+        ./Configure android-arm64 -D__ANDROID_API__=33 no-tests no-apps no-docs \
+          shared no-legacy --prefix="$OUT" "$PAGE"
+        make -j"$(nproc)" build_sw
+        make install_sw
+        # fail here, not at packaging, if the linker ignored the flag
+        READELF="${ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+        for f in "$OUT"/lib/libssl.so.3 "$OUT"/lib/libcrypto.so.3; do
+          a=$("$READELF" -lW "$f" | awk '/LOAD/{print $NF; exit}')
+          echo "$(basename "$f") alignment: $a"
+          case "$a" in 0x4000|0x10000) ;; *) echo "NOT 16 KB ALIGNED: $f"; exit 1 ;; esac
+        done
+        echo "OPENSSL_SHARED_DIR=$OUT" >> "$GITHUB_ENV"
 
     - name: Stage and strip application library
       run: |
@@ -221,15 +230,8 @@ jobs:
         "${STRIP}" --strip-unneeded "${LIBS_DIR}/libsupercell-wx_${ANDROID_ABI}.so"
         # Qt's Android TLS backend globs for libssl.* / libcrypto.*; Gradle only
         # packages files ending in .so, hence the underscore naming.
-        for n in libssl.so.3 libcrypto.so.3; do
-          src=$(find ~/.conan2 -name "$n" -type f 2>/dev/null | grep -v '/b/build' | head -1 || true)
-          if [ -n "$src" ]; then
-            case "$n" in
-              libssl.so.3)    cp -L "$src" "${LIBS_DIR}/libssl_3.so" ;;
-              libcrypto.so.3) cp -L "$src" "${LIBS_DIR}/libcrypto_3.so" ;;
-            esac
-          fi
-        done
+        cp -L "${OPENSSL_SHARED_DIR}/lib/libssl.so.3"    "${LIBS_DIR}/libssl_3.so"
+        cp -L "${OPENSSL_SHARED_DIR}/lib/libcrypto.so.3" "${LIBS_DIR}/libcrypto_3.so"
         # libssl/libcrypto keep their versioned SONAMEs inside the archives,
         # which would not match the renamed files Gradle can package
         if [ -f "${LIBS_DIR}/libcrypto_3.so" ]; then
